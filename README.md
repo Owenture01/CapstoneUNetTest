@@ -62,3 +62,30 @@ python train.py --limit-samples 50 --epochs 2
 ```
 
 As the model trains, it will evaluate itself against the `prostate_npz_val` dataset at the end of every epoch. The model that achieves the highest Dice score will automatically be saved to `checkpoints/best_metric_model.pth`.
+
+## Cloud Training (Google Colab / External GPU)
+
+Training the full dataset for 50+ epochs on a local machine can be slow. If you want to use a free cloud GPU like Google Colab, a zip bundle has been prepared for you!
+
+1. Upload the `colab_training_bundle.zip` file to your Google Drive.
+2. Open Google Colab and create a new notebook.
+3. Go to `Runtime` -> `Change runtime type` and select `T4 GPU` (or better).
+4. Run the following cells to mount your drive, unzip the project, install dependencies, and start training:
+
+```python
+# Cell 1: Mount Google Drive
+from google.colab import drive
+drive.mount('/content/drive')
+```
+
+```bash
+# Cell 2: Unzip the bundle and install requirements
+!unzip -q /content/drive/MyDrive/colab_training_bundle.zip -d /content/CapstoneUNet
+!pip install -r /content/CapstoneUNet/requirements.txt
+```
+
+```bash
+# Cell 3: Start the main training loop
+%cd /content/CapstoneUNet
+!python train.py --epochs 50 --batch-size 16 --device cuda
+```
