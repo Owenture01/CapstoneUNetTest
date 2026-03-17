@@ -45,3 +45,20 @@ python visualize_predictions.py
 ```
 
 This will select 3 random slices from the validation set and save the graphic comparisons to the `visualizations/` folder.
+
+## Training the Model
+
+To begin training (or fine-tuning) the U-Net model on your machine, run the training script. This script will automatically utilize Apple Silicon GPU acceleration (MPS) if available, or CUDA/CPU.
+
+```bash
+python train.py --epochs 10 --batch-size 8
+```
+
+### Quick Testing / Prototyping
+Medical images take a long time to train. If you want to quickly test that the training pipeline runs without errors on your local machine, use the `--limit-samples` flag:
+
+```bash
+python train.py --limit-samples 50 --epochs 2
+```
+
+As the model trains, it will evaluate itself against the `prostate_npz_val` dataset at the end of every epoch. The model that achieves the highest Dice score will automatically be saved to `checkpoints/best_metric_model.pth`.
