@@ -18,6 +18,7 @@ def main():
     parser.add_argument("--device", type=str, default="mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu"), help="Device to run on")
     parser.add_argument("--model-version", type=str, default="baseline_untrained", help="Identifier for this specific model/run")
     parser.add_argument("--log-file", type=str, default="benchmark_results.csv", help="CSV file to append results to")
+    parser.add_argument("--weights", type=str, default=None, help="Path to .pth weights file to load before evaluation")
     args = parser.parse_args()
 
     set_determinism(seed=42)
@@ -34,24 +35,26 @@ def main():
     print(f"Using device: {args.device}")
 
     # Define a standard UNet architecture from MONAI
-    # 1 input channel (MRI), 1 output channel (Mask)
+    # 1 input channel (MRI), 7 output channels (Background + 6 Labels)
     model = UNet(
         spatial_dims=2,
         in_channels=1,
-        out_channels=1,
+        out_channels=7,
         channels=(16, 32, 64, 128, 256),
         strides=(2, 2, 2, 2),
         num_res_units=2,
     ).to(args.device)
 
-    # In a true zero-shot without a specialized model hub, we evaluate the randomly initialized topology,
-    # OR we would load weights here if we had downloaded specific prostate segmentation weights.
-    # For this baseline, we use the untrained weights from instantiation to see the "random guess" floor.
+    # Load weights if provided
+    if args.weights:
+        print(f"Loading trained weights from {args.weights}...")
+        model.load_state_dict(torch.load(args.weights, map_location=args.device))
+        
     model.eval()
 
     # MONAI Metric for computing Dice Overlap
-    # include_background=True because we only have 1 class channel (foreground) mapped as binary 1/0
-    dice_metric = DiceMetric(include_background=True, reduction="mean")
+    # reduction="mean_batch" calculates the mean for each class across the entire batch
+    dice_metric = DiceMetric(include_background=False, reduction="mean_batch")
 
     print("\nStarting evaluation pass...")
     
@@ -63,26 +66,33 @@ def main():
             # Get raw logits from the model
             val_outputs = model(val_inputs)
             
-            # Since output is 1 channel (logits), we apply Sigmoid to get probabilities [0, 1]
-            val_outputs = torch.sigmoid(val_outputs)
+            # Since output is 7 channels (logits), we apply Softmax to get probabilities [0, 1] across classes
+            val_outputs = torch.softmax(val_outputs, dim=1)
             
-            # Threshold probabilities to binary mask (0 or 1) using 0.5 threshold
-            val_outputs = (val_outputs > 0.5).float()
+            # Convert probabilities to one-hot predictions by taking the argmax
+            val_preds = monai.networks.utils.one_hot(torch.argmax(val_outputs, dim=1, keepdim=True), num_classes=7)
 
             # The Metric expects shape (B, C, H, W) where C is class channels
-            dice_metric(y_pred=val_outputs, y=val_labels)
+            dice_metric(y_pred=val_preds, y=val_labels)
 
-    # Aggregate the final Dice Score across all batches
-    metric_result = dice_metric.aggregate().item()
+    # Aggregate returns a tensor of shape (C,) representing the mean dice for each class
+    metric_result_classes = dice_metric.aggregate() # Shape: (6,) because include_background=False
+    metric_result_macro = metric_result_classes.mean().item()
+    
+    # Store individual class scores
+    class_names = ["Prostate1", "Prostate2", "Pubic Bone", "Bladder", "Rectum", "Seminal Vesicle"]
+    class_scores = {name: metric_result_classes[i].item() for i, name in enumerate(class_names)}
     
     # Reset the metric for future use (standard practice)
     dice_metric.reset()
 
     print(f"\n======================================")
     print(f"Evaluation Complete (Model Version: {args.model_version})")
-    print(f"Mean Dice Score: {metric_result:.4f}")
+    print(f"Mean Dice/F1 Score (Macro): {metric_result_macro:.4f}")
+    for name, score in class_scores.items():
+        print(f"  - {name}: {score:.4f}")
     if args.model_version == "baseline_untrained":
-        print(f"Note: A Dice score of 0.0 means 0% overlap. An untrained network will likely score very near 0.")
+        print(f"Note: An untrained network will likely score very near 0 on all items.")
     print(f"======================================")
 
     # Log to CSV
@@ -90,11 +100,19 @@ def main():
     file_exists = log_file.exists()
     
     with open(log_file, "a") as f:
+        # Write header if new file
         if not file_exists:
-            f.write("Model_Version,Dice_Score,Notes\n")
+            headers = ["Model_Version", "Mean_Dice_Macro"] + [f"{name}_Dice" for name in class_names] + ["Notes"]
+            f.write(",".join(headers) + "\n")
         
         notes = "Randomly initialized baseline" if args.model_version == "baseline_untrained" else ""
-        f.write(f"{args.model_version},{metric_result:.4f},{notes}\n")
+        
+        # Format the row values
+        row_values = [args.model_version, f"{metric_result_macro:.4f}"]
+        row_values.extend([f"{score:.4f}" for score in class_scores.values()])
+        row_values.append(notes)
+        
+        f.write(",".join(row_values) + "\n")
     
     print(f"Appended results to {log_file}")
 
