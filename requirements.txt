@@ -1,0 +1,7 @@
+torch
+torchvision
+monai
+numpy
+matplotlib
+tqdm
+scipy
