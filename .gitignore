@@ -1,3 +1,6 @@
 .venv
 venv
 data
+checkpoints
+visualizations
+benchmark_results.csv

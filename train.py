@@ -10,6 +10,8 @@ from monai.metrics import DiceMetric
 from monai.utils import set_determinism
 from tqdm import tqdm
 import time
+import datetime
+import matplotlib.pyplot as plt
 
 from dataset import ProstateNpzDataset
 
@@ -67,6 +69,12 @@ def main():
     best_metric = -1
     best_metric_epoch = -1
 
+    # Analytics Tracking
+    epoch_loss_values = []
+    metric_values = []
+    class_names = ["Prostate1", "Prostate2", "Pubic Bone", "Bladder", "Rectum", "Seminal Vesicle"]
+    metric_values_classes = {name: [] for name in class_names}
+
     print("\nStarting training...")
     start_time = time.time()
     
@@ -99,6 +107,7 @@ def main():
             pbar.set_postfix({"loss": f"{loss.item():.4f}"})
             
         epoch_loss /= step
+        epoch_loss_values.append(epoch_loss)
         print(f"Epoch {epoch + 1} Average Loss: {epoch_loss:.4f}")
 
         # 6. Validation Phase
@@ -114,10 +123,18 @@ def main():
                 dice_metric(y_pred=val_preds, y=val_labels)
                 
             # Aggregate the final Dice Score across all validation batches for the 6 actual classes
-            metric = dice_metric.aggregate().mean().item()
+            metric_result_classes = dice_metric.aggregate()
+            metric = metric_result_classes.mean().item()
+            metric_values.append(metric)
+            
+            for i, name in enumerate(class_names):
+                metric_values_classes[name].append(metric_result_classes[i].item())
+                
             dice_metric.reset()
             
             print(f"Epoch {epoch + 1} Current Mean Dice (Macro): {metric:.4f}")
+            for name in class_names:
+                print(f"  - {name}: {metric_values_classes[name][-1]:.4f}")
             
             # Save the best model
             if metric > best_metric:
@@ -132,6 +149,43 @@ def main():
     print(f"Training completed in {(end_time - start_time):.2f} seconds.")
     print(f"Best Metric: {best_metric:.4f} at Epoch: {best_metric_epoch}")
     print("=" * 40)
+
+    # 7. Plotting Analytics
+    print("Generating training metric graphs...")
+    plt.figure("train", (12, 6))
+    
+    # Plot 1: Loss
+    plt.subplot(1, 2, 1)
+    plt.title("Epoch Average Loss")
+    x_loss = [i + 1 for i in range(len(epoch_loss_values))]
+    plt.xlabel("Epoch")
+    plt.ylabel("Loss")
+    plt.plot(x_loss, epoch_loss_values, color="red")
+    plt.grid(True)
+    
+    # Plot 2: Dice Score
+    plt.subplot(1, 2, 2)
+    plt.title("Val Mean Dice")
+    x_metric = [i + 1 for i in range(len(metric_values))]
+    plt.xlabel("Epoch")
+    plt.ylabel("Dice Score")
+    plt.plot(x_metric, metric_values, label="Mean (Macro)", linewidth=3, color="black")
+    for name in class_names:
+        plt.plot(x_metric, metric_values_classes[name], label=name, linestyle="--", alpha=0.7)
+    plt.legend(loc="lower right", fontsize='small')
+    plt.grid(True)
+    
+    plt.tight_layout()
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    
+    # Create the nested visualizations directory
+    output_dir = Path("visualizations/model_eval")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    
+    graph_filename = output_dir / f"training_graphs_{timestamp}.png"
+    plt.savefig(str(graph_filename))
+    plt.close()
+    print(f"Saved analytics graph to {graph_filename}")
 
 if __name__ == "__main__":
     main()

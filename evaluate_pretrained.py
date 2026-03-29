@@ -95,6 +95,9 @@ def main():
         print(f"Note: An untrained network will likely score very near 0 on all items.")
     print(f"======================================")
 
+    import datetime
+    current_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
     # Log to CSV
     log_file = Path(args.log_file)
     file_exists = log_file.exists()
@@ -102,13 +105,13 @@ def main():
     with open(log_file, "a") as f:
         # Write header if new file
         if not file_exists:
-            headers = ["Model_Version", "Mean_Dice_Macro"] + [f"{name}_Dice" for name in class_names] + ["Notes"]
+            headers = ["Timestamp", "Model_Version", "Mean_Dice_Macro"] + [f"{name}_Dice" for name in class_names] + ["Notes"]
             f.write(",".join(headers) + "\n")
         
         notes = "Randomly initialized baseline" if args.model_version == "baseline_untrained" else ""
         
         # Format the row values
-        row_values = [args.model_version, f"{metric_result_macro:.4f}"]
+        row_values = [current_time, args.model_version, f"{metric_result_macro:.4f}"]
         row_values.extend([f"{score:.4f}" for score in class_scores.values()])
         row_values.append(notes)
         

@@ -36,15 +36,38 @@ To run it and log it as a specific version:
 python evaluate_pretrained.py --model-version "baseline_v2"
 ```
 
-## Visualizing the Output
+To run the best model on the validation set:
+```bash
+python evaluate_pretrained.py --weights checkpoints/best_metric_model.pth --model-version "my_best_model"
+```
+
+## Visualizing the Output (Batch)
 
 To see the original MRI next to the Ground Truth Mask and the Model's prediction, run the visualization script:
 
 ```bash
 python visualize_predictions.py
+
+python visualize_predictions.py --weights checkpoints/best_metric_model.pth
 ```
 
 This will select 3 random slices from the validation set and save the graphic comparisons to the `visualizations/` folder.
+
+## Live Prediction (Interactive)
+
+To load your best model and run a full evaluation on a specific MRI slice on the fly (or a random one if you don't provide a path), you can use the live prediction script. This will output the loss, the 6 discrete class Dice scores, and a side-by-side PNG with a color legend!
+
+**Run on a random validation slice:**
+```bash
+python live_prediction.py
+```
+
+**Run on a specific MRI slice:**
+```bash
+python live_prediction.py --image data/prostate_npz/prostate_npz_val/ProstateDx-01-0058_slice0010.npz
+```
+
+The resulting layout with the legend will automatically be saved to the `visualizations/live_evaluations/` folder.
 
 ## Training the Model
 
@@ -52,6 +75,8 @@ To begin training (or fine-tuning) the U-Net model on your machine, run the trai
 
 ```bash
 python train.py --epochs 10 --batch-size 8
+
+python train.py --epochs 50 --batch-size 16
 ```
 
 ### Quick Testing / Prototyping
