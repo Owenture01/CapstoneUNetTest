@@ -13,6 +13,7 @@ def main():
     parser.add_argument("--num-samples", type=int, default=3, help="Number of random slices to visualize")
     parser.add_argument("--device", type=str, default="mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu"), help="Device to run on")
     parser.add_argument("--out-dir", type=str, default="visualizations", help="Output directory for saved images")
+    parser.add_argument("--weights", type=str, default=None, help="Path to .pth checkpoint to use trained weights")
     args = parser.parse_args()
 
     # Create output directory
@@ -27,12 +28,16 @@ def main():
     model = UNet(
         spatial_dims=2,
         in_channels=1,
-        out_channels=1,
+        out_channels=7,
         channels=(16, 32, 64, 128, 256),
         strides=(2, 2, 2, 2),
         num_res_units=2,
     ).to(args.device)
 
+    if args.weights:
+        print(f"Loading weights from {args.weights}...")
+        model.load_state_dict(torch.load(args.weights, map_location=args.device))
+        
     model.eval()
 
     # Pick random indices
@@ -47,12 +52,14 @@ def main():
             
             # Prepare tensors for model (add batch dimension B=1)
             image_tensor = sample["image"].unsqueeze(0).to(args.device) # (1, 1, H, W)
-            true_mask = sample["mask"].squeeze(0).numpy() # (H, W) for plotting
+            # True mask is (7, H, W) one-hot. Convert to (H, W) label map for plotting
+            true_mask = torch.argmax(sample["mask"], dim=0).numpy()
 
             # Run inference
             pred_logits = model(image_tensor)
-            pred_probs = torch.sigmoid(pred_logits)
-            pred_mask = (pred_probs > 0.5).float().squeeze().cpu().numpy() # (H, W)
+            pred_probs = torch.softmax(pred_logits, dim=1)
+            # Argmax across the 7 class channels, squeeze the batch dimension
+            pred_mask = torch.argmax(pred_probs, dim=1).squeeze(0).cpu().numpy() # (H, W)
 
             # Move image back to CPU for plotting
             image_np = image_tensor.squeeze().cpu().numpy() # (H, W)
@@ -69,7 +76,7 @@ def main():
             axes[1].axis("off")
 
             axes[2].imshow(pred_mask, cmap="gray")
-            axes[2].set_title("Untrained U-Net Prediction\n(Baseline)")
+            axes[2].set_title(f"{'Trained' if args.weights else 'Untrained'} U-Net Prediction")
             axes[2].axis("off")
 
             save_path = out_dir / f"eval_sample_{i}.png"
